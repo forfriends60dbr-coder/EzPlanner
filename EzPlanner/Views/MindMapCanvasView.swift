@@ -5,13 +5,14 @@
 //  The two presentations of a mind map: a node canvas and an outline list.
 //
 
+import AppKit
 import SwiftUI
 
 // MARK: - Canvas
 
 struct MindMapCanvasView: View {
     @Binding var document: MindMapDocument
-    @Binding var selection: UUID?
+    @Binding var selection: Set<UUID>
     let zoom: CGFloat
     /// Nodes drawn at full strength; everything else is dimmed. `nil` = no dimming.
     let emphasized: Set<UUID>?
@@ -21,24 +22,42 @@ struct MindMapCanvasView: View {
     @State private var editingID: UUID?
     @FocusState private var focusedID: UUID?
 
-    // Free panning: drag empty space to move the canvas on both axes.
-    // (Two-finger trackpad scrolling is handled natively by ScrollView.)
-    @State private var scrollPosition = ScrollPosition()
-    @State private var scrollOffset: CGPoint = .zero
-    @State private var panStart: CGPoint?
+    // Dragging empty space draws a selection box. Moving around is done with the
+    // trackpad (two fingers) or mouse wheel (shift+wheel for sideways), via ScrollView.
+    @State private var marquee: CGRect?
+    @State private var marqueeBase: Set<UUID> = []
 
-    /// Extra empty room around the map so it can be moved freely past its edges.
+    /// Extra empty room around the map so it can be scrolled freely past its edges.
     private let panMargin: CGFloat = 400
 
-    private var panGesture: some Gesture {
+    private var extendsSelection: Bool {
+        NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
+    }
+
+    private func marqueeGesture(layout: MindMapLayout) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                let start = panStart ?? scrollOffset
-                panStart = start
-                scrollPosition.scrollTo(x: max(0, start.x - value.translation.width),
-                                        y: max(0, start.y - value.translation.height))
+                if marquee == nil {
+                    marqueeBase = extendsSelection ? selection : []
+                    editingID = nil
+                }
+                let rect = CGRect(x: min(value.startLocation.x, value.location.x),
+                                  y: min(value.startLocation.y, value.location.y),
+                                  width: abs(value.location.x - value.startLocation.x),
+                                  height: abs(value.location.y - value.startLocation.y))
+                marquee = rect
+
+                // Node frames in this view's coordinates (content is scaled by zoom and inset by panMargin).
+                let size = MindMapLayout.nodeSize
+                let hits = layout.placed.filter { item in
+                    CGRect(x: panMargin + (item.center.x - size.width / 2) * zoom,
+                           y: panMargin + (item.center.y - size.height / 2) * zoom,
+                           width: size.width * zoom,
+                           height: size.height * zoom).intersects(rect)
+                }.map(\.id)
+                selection = marqueeBase.union(hits)
             }
-            .onEnded { _ in panStart = nil }
+            .onEnded { _ in marquee = nil }
     }
 
     var body: some View {
@@ -62,20 +81,26 @@ struct MindMapCanvasView: View {
             .scaleEffect(zoom, anchor: .topLeading)
             .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
             .padding(panMargin)
+            .overlay(alignment: .topLeading) {
+                if let marquee {
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.12))
+                        .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 1))
+                        .frame(width: marquee.width, height: marquee.height)
+                        .offset(x: marquee.minX, y: marquee.minY)
+                        .allowsHitTesting(false)
+                }
+            }
             .background(
-                // Empty space: tap clears selection, drag pans.
+                // Empty space: tap clears selection, drag draws a selection box.
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        selection = nil
+                        if !extendsSelection { selection = [] }
                         editingID = nil
                     }
-                    .gesture(panGesture)
+                    .gesture(marqueeGesture(layout: layout))
             )
-        }
-        .scrollPosition($scrollPosition)
-        .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, newValue in
-            scrollOffset = newValue
         }
         .background(.background)
         .animation(.easeInOut(duration: 0.25), value: emphasized)
@@ -110,7 +135,7 @@ struct MindMapCanvasView: View {
     @ViewBuilder
     private func nodeView(_ node: MindNode, depth: Int) -> some View {
         let color = PlannerPalette.color(depth)
-        let isSelected = selection == node.id
+        let isSelected = selection.contains(node.id)
         let isEmphasized = emphasized?.contains(node.id) ?? true
         let fontName = node.fontName ?? document.data.style.fontName
         let font = plannerFont(fontName, size: depth == 0 ? 16 : 13, weight: depth == 0 ? .semibold : .regular)
@@ -165,12 +190,17 @@ struct MindMapCanvasView: View {
         .opacity(isEmphasized ? 1 : 0.22)
         .contentShape(RoundedRectangle(cornerRadius: PlannerMetrics.cornerRadius))
         .onTapGesture(count: 2) {
-            selection = node.id
+            selection = [node.id]
             editingID = node.id
             focusedID = node.id
         }
         .onTapGesture {
-            selection = node.id
+            if extendsSelection {
+                // Shift/⌘-click adds or removes a node from the selection.
+                if selection.contains(node.id) { selection.remove(node.id) } else { selection.insert(node.id) }
+            } else {
+                selection = [node.id]
+            }
             editingID = nil
         }
         .accessibilityElement(children: .combine)
@@ -203,7 +233,7 @@ struct MindMapCanvasView: View {
 
 struct MindMapOutlineView: View {
     @Binding var document: MindMapDocument
-    @Binding var selection: UUID?
+    @Binding var selection: Set<UUID>
     let emphasized: Set<UUID>?
 
     var body: some View {
@@ -254,7 +284,7 @@ struct MindMapOutlineView: View {
                 .strikethrough(node.isDone)
                 .onSubmit {
                     // Return adds a sibling, like most outliners.
-                    selection = document.data.addSibling(after: node.id)
+                    if let new = document.data.addSibling(after: node.id) { selection = [new] }
                 }
 
             ForEach(node.tags, id: \.self) { tag in

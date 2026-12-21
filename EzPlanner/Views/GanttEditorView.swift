@@ -5,17 +5,66 @@
 //  Gantt chart editor: draggable/resizable bars on a day timeline.
 //
 
+import AppKit
 import SwiftUI
 
 struct GanttEditorView: View {
     @Binding var document: GanttDocument
 
-    @State private var selection: UUID?
+    @State private var selection: Set<UUID> = []
     @State private var showInspector = true
+    @State private var showStyle = false
     @State private var dayWidth: CGFloat = 30
     @State private var errorMessage: String?
 
     private let rowHeight: CGFloat = 38
+
+    // Dragging empty space draws a selection box. Moving around is done with the
+    // trackpad (two fingers) or mouse wheel (shift+wheel for sideways), via ScrollView.
+    @State private var marquee: CGRect?
+    @State private var marqueeBase: Set<UUID> = []
+
+    /// Extra empty room around the chart so it can be scrolled freely past its edges.
+    private let panMargin: CGFloat = 400
+
+    private var extendsSelection: Bool {
+        NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
+    }
+
+    private func marqueeGesture(origin: Date) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                if marquee == nil { marqueeBase = extendsSelection ? selection : [] }
+                let rect = CGRect(x: min(value.startLocation.x, value.location.x),
+                                  y: min(value.startLocation.y, value.location.y),
+                                  width: abs(value.location.x - value.startLocation.x),
+                                  height: abs(value.location.y - value.startLocation.y))
+                marquee = rect
+
+                // Bar frames in this view's coordinates (content is inset by panMargin).
+                var hits: [UUID] = []
+                for (index, task) in document.data.tasks.enumerated() {
+                    let span = (calendar.dateComponents([.day], from: task.start, to: task.end).day ?? 0) + 1
+                    let frame = CGRect(x: panMargin + CGFloat(dayIndex(task.start, from: origin)) * dayWidth,
+                                       y: panMargin + headerHeight + CGFloat(index) * rowHeight + 5,
+                                       width: CGFloat(max(1, span)) * dayWidth,
+                                       height: rowHeight - 10)
+                    if frame.intersects(rect) { hits.append(task.id) }
+                }
+                selection = marqueeBase.union(hits)
+            }
+            .onEnded { _ in marquee = nil }
+    }
+
+    /// Click on a bar: plain click selects just it (unless it's already part of a multi-selection); shift/⌘ toggles.
+    private func select(_ id: UUID) {
+        if extendsSelection {
+            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        } else if !selection.contains(id) {
+            selection = [id]
+        }
+    }
+
     private let headerHeight: CGFloat = 48
     private var calendar: Calendar { .current }
 
@@ -47,8 +96,6 @@ struct GanttEditorView: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                     .frame(width: contentWidth, height: contentHeight)
-                    .contentShape(Rectangle())
-                    .onTapGesture { selection = nil }
 
                 gridAndHeader(origin: origin, count: count, height: contentHeight)
 
@@ -66,8 +113,9 @@ struct GanttEditorView: View {
                         originX: CGFloat(dayIndex(task.start, from: origin)) * dayWidth,
                         dayWidth: dayWidth,
                         rowHeight: rowHeight,
-                        isSelected: selection == task.id,
-                        onSelect: { selection = task.id },
+                        fontName: task.fontName ?? document.data.style.fontName,
+                        isSelected: selection.contains(task.id),
+                        onSelect: { select(task.id) },
                         onCommit: { start, end in
                             document.data.tasks[index].start = start
                             document.data.tasks[index].end = end
@@ -77,11 +125,35 @@ struct GanttEditorView: View {
                 }
             }
             .frame(width: contentWidth, height: contentHeight, alignment: .topLeading)
+            .padding(panMargin)
+            .overlay(alignment: .topLeading) {
+                if let marquee {
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.12))
+                        .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 1))
+                        .frame(width: marquee.width, height: marquee.height)
+                        .offset(x: marquee.minX, y: marquee.minY)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(
+                // Empty space: tap clears selection, drag draws a selection box.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { if !extendsSelection { selection = [] } }
+                    .gesture(marqueeGesture(origin: origin))
+            )
         }
         .frame(minWidth: 560, minHeight: 360)
         .background(.background)
+        // ⌘A (Edit ▸ Select All).
+        .onCommand(#selector(NSResponder.selectAll(_:))) {
+            selection = Set(document.data.tasks.map(\.id))
+        }
         .inspector(isPresented: $showInspector) {
-            GanttTaskInspector(document: $document, taskID: selection) { errorMessage = $0 }
+            GanttTaskInspector(document: $document,
+                               taskID: selection.count == 1 ? selection.first : nil,
+                               selectedCount: selection.count) { errorMessage = $0 }
                 .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
         }
         .toolbar {
@@ -90,7 +162,7 @@ struct GanttEditorView: View {
                     .keyboardShortcut("n", modifiers: [.command, .option])
                 Button("Delete", systemImage: "trash", action: deleteSelected)
                     .keyboardShortcut(.delete, modifiers: .command)
-                    .disabled(selection == nil)
+                    .disabled(selection.isEmpty)
             }
             ToolbarItemGroup {
                 Button("Zoom Out", systemImage: "minus.magnifyingglass") { dayWidth = max(14, dayWidth - 6) }
@@ -99,6 +171,14 @@ struct GanttEditorView: View {
                     .keyboardShortcut("=", modifiers: .command)
             }
             ToolbarItemGroup {
+                Button("Style", systemImage: "paintpalette") { showStyle.toggle() }
+                    .help("Appearance and font for this file")
+                    .popover(isPresented: $showStyle) {
+                        Form { FileStyleControls(style: $document.data.style) }
+                            .formStyle(.grouped)
+                            .frame(width: 320)
+                            .padding(8)
+                    }
                 Button("Refresh Reminders", systemImage: "arrow.triangle.2.circlepath", action: syncCompletion)
                     .help("Pull completion state from Apple Reminders")
                 Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -110,6 +190,7 @@ struct GanttEditorView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .plannerAppearance(document.data.style.appearance)
     }
 
     // MARK: Grid + header
@@ -159,13 +240,12 @@ struct GanttEditorView: View {
         let end = calendar.date(byAdding: .day, value: 2, to: start) ?? start
         let task = GanttTask(start: start, end: end, colorIndex: document.data.tasks.count)
         document.data.tasks.append(task)
-        selection = task.id
+        selection = [task.id]
     }
 
     private func deleteSelected() {
-        guard let id = selection else { return }
-        document.data.tasks.removeAll { $0.id == id }
-        selection = nil
+        document.data.tasks.removeAll { selection.contains($0.id) }
+        selection = []
     }
 
     private func syncCompletion() {
@@ -188,6 +268,7 @@ private struct GanttBarView: View {
     let originX: CGFloat
     let dayWidth: CGFloat
     let rowHeight: CGFloat
+    let fontName: String?
     let isSelected: Bool
     let onSelect: () -> Void
     let onCommit: (_ start: Date, _ end: Date) -> Void
@@ -207,12 +288,12 @@ private struct GanttBarView: View {
         let x = originX + CGFloat(moveDays) * dayWidth
 
         ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: PlannerMetrics.cornerRadius)
                 .fill(color.opacity(0.35))
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: PlannerMetrics.cornerRadius)
                 .fill(color)
                 .frame(width: width * task.progress)
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: PlannerMetrics.cornerRadius)
                 .strokeBorder(isSelected ? Color.accentColor : color, lineWidth: isSelected ? 3 : 1)
         }
         .frame(width: width, height: rowHeight - 10)
@@ -249,7 +330,7 @@ private struct GanttBarView: View {
         }
         .overlay(alignment: .leading) {
             Text(task.title)
-                .font(.callout)
+                .font(plannerFont(fontName, size: 13))
                 .lineLimit(1)
                 .fixedSize()
                 .offset(x: width + 8)
@@ -282,6 +363,7 @@ private struct GanttBarView: View {
 struct GanttTaskInspector: View {
     @Binding var document: GanttDocument
     let taskID: UUID?
+    let selectedCount: Int
     let onError: (String) -> Void
 
     private var index: Int? { document.data.tasks.firstIndex { $0.id == taskID } }
@@ -292,6 +374,8 @@ struct GanttTaskInspector: View {
             Form {
                 Section("Task") {
                     TextField("Title", text: $document.data.tasks[index].title)
+                    FontFamilyPicker(title: "Font", selection: $document.data.tasks[index].fontName,
+                                     defaultLabel: document.data.style.fontName.map { "File Font (\($0))" } ?? "File Font (System)")
                     DatePicker("Start", selection: startBinding(index), displayedComponents: .date)
                     DatePicker("End", selection: endBinding(index), displayedComponents: .date)
                     VStack(alignment: .leading) {
@@ -337,7 +421,12 @@ struct GanttTaskInspector: View {
             }
             .formStyle(.grouped)
         } else {
-            ContentUnavailableView("No Task Selected", systemImage: "chart.bar.xaxis")
+            if selectedCount > 1 {
+                ContentUnavailableView("\(selectedCount) Tasks Selected", systemImage: "chart.bar.xaxis",
+                                       description: Text("Select a single task to edit its details."))
+            } else {
+                ContentUnavailableView("No Task Selected", systemImage: "chart.bar.xaxis")
+            }
         }
     }
 

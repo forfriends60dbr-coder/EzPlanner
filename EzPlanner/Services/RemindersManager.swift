@@ -54,6 +54,7 @@ final class RemindersManager {
         notes: String,
         start: Date? = nil,
         due: Date?,
+        includeTime: Bool = true,
         completed: Bool
     ) async throws -> String {
         try await ensureAccess()
@@ -69,7 +70,8 @@ final class RemindersManager {
             item.calendar = calendar
         }
 
-        let components: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
+        var components: Set<Calendar.Component> = [.year, .month, .day]
+        if includeTime { components.formUnion([.hour, .minute]) }
         item.title = title
         item.notes = notes.isEmpty ? nil : notes
         item.startDateComponents = start.map { Calendar.current.dateComponents(components, from: $0) }

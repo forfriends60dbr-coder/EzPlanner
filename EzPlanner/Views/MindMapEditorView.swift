@@ -5,6 +5,7 @@
 //  Hosts the mind map, switching between canvas and outline presentations.
 //
 
+import AppKit
 import SwiftUI
 
 struct MindMapEditorView: View {
@@ -17,7 +18,7 @@ struct MindMapEditorView: View {
     @Binding var document: MindMapDocument
 
     @State private var mode: Mode = .mindMap
-    @State private var selection: UUID?
+    @State private var selection: Set<UUID> = []
     @State private var showInspector = true
     @State private var showStyle = false
     @State private var focusMode = false
@@ -31,8 +32,9 @@ struct MindMapEditorView: View {
         if !query.isEmpty {
             return Set(document.data.allNodes.filter { $0.matches(query) }.map(\.id))
         }
-        if focusMode, let selection {
-            return Set(document.data.path(to: selection))
+        if focusMode, !selection.isEmpty {
+            // Selected nodes plus every predecessor up to the root.
+            return selection.reduce(into: Set<UUID>()) { $0.formUnion(document.data.path(to: $1)) }
         }
         return nil
     }
@@ -53,11 +55,21 @@ struct MindMapEditorView: View {
         }
         .frame(minWidth: 520, minHeight: 360)
         .searchable(text: $searchText, prompt: "Search nodes or #tags")
+        // ⌘A (Edit ▸ Select All). While a title is being edited, the text field handles it first.
+        .onCommand(#selector(NSResponder.selectAll(_:))) {
+            selection = Set(document.data.flattened(respectCollapse: true).map(\.node.id))
+        }
         .inspector(isPresented: $showInspector) {
-            MindNodeInspector(document: $document, nodeID: selection ?? document.data.root.id,
-                              onSearchTag: { searchText = "#\($0)" },
-                              onError: { errorMessage = $0 })
-                .inspectorColumnWidth(min: 240, ideal: 290, max: 380)
+            Group {
+                if selection.count > 1 {
+                    MultiNodeInspector(document: $document, selection: selection)
+                } else {
+                    MindNodeInspector(document: $document, nodeID: selection.first ?? document.data.root.id,
+                                      onSearchTag: { searchText = "#\($0)" },
+                                      onError: { errorMessage = $0 })
+                }
+            }
+            .inspectorColumnWidth(min: 240, ideal: 290, max: 380)
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -76,8 +88,8 @@ struct MindMapEditorView: View {
                     .help("Add sibling (⌘↩)")
                 Button("Delete", systemImage: "trash", action: deleteSelected)
                     .keyboardShortcut(.delete, modifiers: .command)
-                    .disabled(selection == nil || selection == document.data.root.id)
-                    .help("Delete selected node (⌘⌫)")
+                    .disabled(selection.isEmpty || selection == [document.data.root.id])
+                    .help("Delete selected nodes (⌘⌫)")
             }
             ToolbarItemGroup {
                 Toggle("Focus Mode", systemImage: "scope", isOn: $focusMode)
@@ -151,19 +163,30 @@ struct MindMapEditorView: View {
 
     // MARK: Actions
 
+    /// Selected ids, or the root when nothing is selected.
+    private var targets: [UUID] {
+        selection.isEmpty ? [document.data.root.id] : Array(selection)
+    }
+
     private func addChild() {
-        let parent = selection ?? document.data.root.id
-        if let new = document.data.addChild(to: parent) { selection = new }
+        let created = targets.compactMap { document.data.addChild(to: $0) }
+        if !created.isEmpty { selection = Set(created) }
     }
 
     private func addSibling() {
-        let target = selection ?? document.data.root.id
-        if let new = document.data.addSibling(after: target) { selection = new }
+        let created = targets.compactMap { document.data.addSibling(after: $0) }
+        if !created.isEmpty { selection = Set(created) }
     }
 
     private func deleteSelected() {
-        guard let id = selection else { return }
-        selection = document.data.remove(id)
+        var parents: Set<UUID> = []
+        for id in selection {
+            // A node may already be gone if an ancestor was deleted first.
+            if document.data.node(withID: id) != nil, let parent = document.data.remove(id) {
+                parents.insert(parent)
+            }
+        }
+        selection = parents.filter { document.data.node(withID: $0) != nil }
     }
 
     /// Marks nodes done/undone to match their linked reminders.
@@ -178,6 +201,44 @@ struct MindMapEditorView: View {
 }
 
 // MARK: - Inspector
+
+/// Shown when several nodes are selected: bulk actions only.
+struct MultiNodeInspector: View {
+    @Binding var document: MindMapDocument
+    let selection: Set<UUID>
+
+    @State private var newTag = ""
+
+    var body: some View {
+        Form {
+            Section("\(selection.count) nodes selected") {
+                Button("Mark All Done", systemImage: "checkmark.circle") { setDone(true) }
+                Button("Mark All Not Done", systemImage: "circle") { setDone(false) }
+            }
+            Section("Tags") {
+                TextField("Add tag to all", text: $newTag)
+                    .onSubmit(addTag)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func setDone(_ done: Bool) {
+        for id in selection { document.data.update(id) { $0.isDone = done } }
+    }
+
+    private func addTag() {
+        let tag = newTag
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .lowercased()
+        newTag = ""
+        guard !tag.isEmpty else { return }
+        for id in selection {
+            document.data.update(id) { if !$0.tags.contains(tag) { $0.tags.append(tag) } }
+        }
+    }
+}
 
 struct MindNodeInspector: View {
     @Binding var document: MindMapDocument

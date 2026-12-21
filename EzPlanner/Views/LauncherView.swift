@@ -48,6 +48,7 @@ struct LauncherView: View {
         }
         .padding(32)
         .frame(minWidth: 480)
+        .plannerAppearance()
     }
 
     private func choiceButton(title: String, subtitle: String, symbol: String, color: Color, action: @escaping () -> Void) -> some View {

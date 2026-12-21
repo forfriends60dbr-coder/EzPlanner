@@ -1,0 +1,55 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "display-p3:0.00000,1.00000,0.41713,1.00000",
+      "display-p3:0.00741,0.60291,0.33811,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "blend-mode" : "lighten",
+          "fill" : {
+            "linear-gradient" : [
+              "display-p3:0.00000,1.00000,0.52832,1.00000",
+              "display-p3:0.00000,0.80450,0.96783,1.00000"
+            ],
+            "orientation" : {
+              "start" : {
+                "x" : 0.2032878153336911,
+                "y" : 0
+              },
+              "stop" : {
+                "x" : 1,
+                "y" : 1
+              }
+            }
+          },
+          "image-name" : "Node.svg",
+          "name" : "Node",
+          "position" : {
+            "scale" : 3.67,
+            "translation-in-points" : [
+              -1,
+              90
+            ]
+          }
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}
