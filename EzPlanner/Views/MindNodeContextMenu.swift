@@ -57,6 +57,7 @@ struct MindNodeContextMenu: View {
 
         Divider()
 
+        colorMenu
         tagsMenu
         remindersMenu
 
@@ -66,6 +67,23 @@ struct MindNodeContextMenu: View {
             selection = document.data.remove(all: targets)
         }
         .disabled(targets == [document.data.root.id])
+    }
+
+    // MARK: Color
+
+    private var colorMenu: some View {
+        Menu("Color", systemImage: "paintpalette") {
+            Button("Automatic") {
+                for id in targets { document.data.update(id) { $0.colorHex = nil } }
+            }
+            Divider()
+            ForEach(Array(PlannerPalette.colors.enumerated()), id: \.offset) { index, color in
+                Button(PlannerPalette.names[index]) {
+                    let hex = color.hexString
+                    for id in targets { document.data.update(id) { $0.colorHex = hex } }
+                }
+            }
+        }
     }
 
     // MARK: Tags

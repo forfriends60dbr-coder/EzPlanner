@@ -47,10 +47,12 @@ struct MindMapEditorView: View {
         Group {
             switch mode {
             case .mindMap:
-                MindMapCanvasView(document: $document, selection: $selection, zoom: zoom,
-                                  emphasized: emphasized, isSearch: isSearching)
+                MindMapCanvasView(document: $document, selection: $selection, zoom: $zoom,
+                                  emphasized: emphasized, isSearch: isSearching,
+                                  onDelete: deleteSelected, onFocusNode: focus, onError: { errorMessage = $0 })
             case .outline:
-                MindMapOutlineView(document: $document, selection: $selection, emphasized: emphasized)
+                MindMapOutlineView(document: $document, selection: $selection, emphasized: emphasized,
+                                   onDelete: deleteSelected, onFocusNode: focus, onError: { errorMessage = $0 })
             }
         }
         .frame(minWidth: 520, minHeight: 360)
@@ -179,14 +181,12 @@ struct MindMapEditorView: View {
     }
 
     private func deleteSelected() {
-        var parents: Set<UUID> = []
-        for id in selection {
-            // A node may already be gone if an ancestor was deleted first.
-            if document.data.node(withID: id) != nil, let parent = document.data.remove(id) {
-                parents.insert(parent)
-            }
-        }
-        selection = parents.filter { document.data.node(withID: $0) != nil }
+        selection = document.data.remove(all: selection)
+    }
+
+    private func focus(on id: UUID) {
+        selection = [id]
+        focusMode = true
     }
 
     /// Marks nodes done/undone to match their linked reminders.
@@ -254,8 +254,70 @@ struct MindNodeInspector: View {
                 Section("Node") {
                     TextField("Title", text: binding(\.title))
                     Toggle("Done", isOn: binding(\.isDone))
+                }
+                Section("Appearance") {
+                    Picker("Shape", selection: binding(\.shape)) {
+                        ForEach(NodeShape.allCases) { shape in
+                            Label(shape.label, systemImage: shape.symbol).tag(shape)
+                        }
+                    }
+                    HStack {
+                        ColorPicker("Color", selection: Binding(
+                            get: { node.colorHex.flatMap(Color.init(hex:)) ?? .accentColor },
+                            set: { newColor in document.data.update(nodeID) { $0.colorHex = newColor.hexString } }
+                        ), supportsOpacity: false)
+                        Button("Automatic") {
+                            document.data.update(nodeID) { $0.colorHex = nil }
+                        }
+                        .disabled(node.colorHex == nil)
+                        .help("Use the automatic color for this node's generation")
+                    }
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text("Size")
+                            Spacer()
+                            Text("\(Int((node.sizeScale * 100).rounded()))%").foregroundStyle(.secondary)
+                        }
+                        Slider(value: binding(\.sizeScale), in: MindNode.scaleRange, step: 0.1)
+                            .accessibilityLabel("Node size")
+                    }
                     FontFamilyPicker(title: "Font", selection: binding(\.fontName),
                                      defaultLabel: document.data.style.fontName.map { "File Font (\($0))" } ?? "File Font (System)")
+                    Picker("Font Size", selection: binding(\.fontSize)) {
+                        Text("Automatic").tag(Double?.none)
+                        Divider()
+                        ForEach([10, 12, 13, 14, 16, 18, 20, 24, 28, 32, 40, 48] as [Double], id: \.self) { size in
+                            Text("\(Int(size)) pt").tag(Double?.some(size))
+                        }
+                    }
+                    HStack {
+                        Text("Font Style")
+                        Spacer()
+                        Toggle(isOn: binding(\.isBold)) { Image(systemName: "bold") }
+                            .toggleStyle(.button)
+                            .help("Bold")
+                            .accessibilityLabel("Bold")
+                        Toggle(isOn: binding(\.isItalic)) { Image(systemName: "italic") }
+                            .toggleStyle(.button)
+                            .help("Italic")
+                            .accessibilityLabel("Italic")
+                        Toggle(isOn: binding(\.isUnderlined)) { Image(systemName: "underline") }
+                            .toggleStyle(.button)
+                            .help("Underline")
+                            .accessibilityLabel("Underline")
+                    }
+                    Button("Reset Appearance", systemImage: "arrow.counterclockwise") {
+                        document.data.update(nodeID) {
+                            $0.shape = .rounded
+                            $0.colorHex = nil
+                            $0.sizeScale = 1
+                            $0.fontName = nil
+                            $0.fontSize = nil
+                            $0.isBold = false
+                            $0.isItalic = false
+                            $0.isUnderlined = false
+                        }
+                    }
                 }
                 Section("Tags") {
                     if !node.tags.isEmpty {

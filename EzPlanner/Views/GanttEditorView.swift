@@ -23,6 +23,19 @@ struct GanttEditorView: View {
     // trackpad (two fingers) or mouse wheel (shift+wheel for sideways), via ScrollView.
     @State private var marquee: CGRect?
     @State private var marqueeBase: Set<UUID> = []
+    /// Focus for the chart itself, so the Delete key reaches it.
+    @FocusState private var chartFocused: Bool
+    @State private var pinchBase: CGFloat?
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let base = pinchBase ?? dayWidth
+                pinchBase = base
+                dayWidth = min(80, max(14, base * value.magnification))
+            }
+            .onEnded { _ in pinchBase = nil }
+    }
 
     /// Extra empty room around the chart so it can be scrolled freely past its edges.
     private let panMargin: CGFloat = 400
@@ -34,7 +47,10 @@ struct GanttEditorView: View {
     private func marqueeGesture(origin: Date) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                if marquee == nil { marqueeBase = extendsSelection ? selection : [] }
+                if marquee == nil {
+                    marqueeBase = extendsSelection ? selection : []
+                    chartFocused = true
+                }
                 let rect = CGRect(x: min(value.startLocation.x, value.location.x),
                                   y: min(value.startLocation.y, value.location.y),
                                   width: abs(value.location.x - value.startLocation.x),
@@ -58,6 +74,7 @@ struct GanttEditorView: View {
 
     /// Click on a bar: plain click selects just it (unless it's already part of a multi-selection); shift/⌘ toggles.
     private func select(_ id: UUID) {
+        chartFocused = true
         if extendsSelection {
             if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
         } else if !selection.contains(id) {
@@ -122,6 +139,7 @@ struct GanttEditorView: View {
                         }
                     )
                     .offset(y: headerHeight + CGFloat(index) * rowHeight)
+                    .contextMenu { barContextMenu(for: task) }
                 }
             }
             .frame(width: contentWidth, height: contentHeight, alignment: .topLeading)
@@ -140,9 +158,22 @@ struct GanttEditorView: View {
                 // Empty space: tap clears selection, drag draws a selection box.
                 Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { if !extendsSelection { selection = [] } }
+                    .onTapGesture {
+                        if !extendsSelection { selection = [] }
+                        chartFocused = true
+                    }
                     .gesture(marqueeGesture(origin: origin))
             )
+        }
+        .simultaneousGesture(pinchGesture)
+        // Delete / forward-delete removes the selected tasks immediately.
+        .focusable()
+        .focused($chartFocused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            guard !selection.isEmpty else { return .ignored }
+            deleteSelected()
+            return .handled
         }
         .frame(minWidth: 560, minHeight: 360)
         .background(.background)
@@ -229,6 +260,43 @@ struct GanttEditorView: View {
                 .allowsHitTesting(false)
             }
             Divider().offset(y: headerHeight).frame(width: CGFloat(count) * dayWidth)
+        }
+    }
+
+    // MARK: Context menu
+
+    /// Right-clicking a selected bar acts on the whole selection; otherwise just on that bar.
+    @ViewBuilder
+    private func barContextMenu(for task: GanttTask) -> some View {
+        let targets: Set<UUID> = selection.contains(task.id) ? selection : [task.id]
+
+        Button("Mark Complete", systemImage: "checkmark.circle") {
+            for index in document.data.tasks.indices where targets.contains(document.data.tasks[index].id) {
+                document.data.tasks[index].progress = 1
+            }
+        }
+        Button("Reset Progress", systemImage: "arrow.counterclockwise") {
+            for index in document.data.tasks.indices where targets.contains(document.data.tasks[index].id) {
+                document.data.tasks[index].progress = 0
+            }
+        }
+        Button("Duplicate", systemImage: "plus.square.on.square") {
+            let copies = document.data.tasks.filter { targets.contains($0.id) }.map { original -> GanttTask in
+                var copy = original
+                copy.id = UUID()
+                copy.reminderID = nil
+                copy.title += " Copy"
+                return copy
+            }
+            document.data.tasks.append(contentsOf: copies)
+            selection = Set(copies.map(\.id))
+        }
+
+        Divider()
+
+        Button("Delete", systemImage: "trash", role: .destructive) {
+            document.data.tasks.removeAll { targets.contains($0.id) }
+            selection = []
         }
     }
 

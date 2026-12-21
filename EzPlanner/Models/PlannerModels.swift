@@ -52,7 +52,32 @@ nonisolated enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable
     }
 }
 
+nonisolated enum NodeShape: String, Codable, CaseIterable, Identifiable, Sendable {
+    case rounded, rectangle, capsule, ellipse
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .rounded: "Rounded"
+        case .rectangle: "Rectangle"
+        case .capsule: "Capsule"
+        case .ellipse: "Ellipse"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .rounded: "rectangle.roundedtop"
+        case .rectangle: "rectangle"
+        case .capsule: "capsule"
+        case .ellipse: "oval"
+        }
+    }
+}
+
 nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
+    /// Size of a node at scale 1.
+    static let baseSize = CGSize(width: 170, height: 46)
+    static let scaleRange: ClosedRange<Double> = 0.6...2.0
+
     var id: UUID
     var title: String
     var notes: String
@@ -65,7 +90,22 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
     var tags: [String]
     /// Overrides the file font for this node.
     var fontName: String?
+    /// Point size override; `nil` uses the default, which grows with `sizeScale`.
+    var fontSize: Double?
+    var isBold: Bool
+    var isItalic: Bool
+    var isUnderlined: Bool
+    var shape: NodeShape
+    /// Multiplier on the base node size.
+    var sizeScale: Double
+    /// Custom node color as "#RRGGBB"; `nil` uses the automatic color for the node's generation.
+    var colorHex: String?
     var children: [MindNode]
+
+    /// On-canvas size of this node.
+    var size: CGSize {
+        CGSize(width: Self.baseSize.width * sizeScale, height: Self.baseSize.height * sizeScale)
+    }
 
     init(
         id: UUID = UUID(),
@@ -77,8 +117,22 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
         reminderID: String? = nil,
         tags: [String] = [],
         fontName: String? = nil,
+        fontSize: Double? = nil,
+        isBold: Bool = false,
+        isItalic: Bool = false,
+        isUnderlined: Bool = false,
+        shape: NodeShape = .rounded,
+        sizeScale: Double = 1,
+        colorHex: String? = nil,
         children: [MindNode] = []
     ) {
+        self.colorHex = colorHex
+        self.fontSize = fontSize
+        self.isBold = isBold
+        self.isItalic = isItalic
+        self.isUnderlined = isUnderlined
+        self.shape = shape
+        self.sizeScale = sizeScale
         self.id = id
         self.title = title
         self.notes = notes
@@ -102,6 +156,14 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
         reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize)
+        isBold = try c.decodeIfPresent(Bool.self, forKey: .isBold) ?? false
+        isItalic = try c.decodeIfPresent(Bool.self, forKey: .isItalic) ?? false
+        isUnderlined = try c.decodeIfPresent(Bool.self, forKey: .isUnderlined) ?? false
+        shape = try c.decodeIfPresent(NodeShape.self, forKey: .shape) ?? .rounded
+        let scale = try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1
+        sizeScale = min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex)
         children = try c.decodeIfPresent([MindNode].self, forKey: .children) ?? []
     }
 
@@ -147,6 +209,18 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
             if let hit = find(id, in: child) { return hit }
         }
         return nil
+    }
+
+    /// The parent of `id`, or nil for the root / unknown ids.
+    func parent(of id: UUID) -> MindNode? {
+        func walk(_ node: MindNode) -> MindNode? {
+            if node.children.contains(where: { $0.id == id }) { return node }
+            for child in node.children {
+                if let hit = walk(child) { return hit }
+            }
+            return nil
+        }
+        return walk(root)
     }
 
     /// Ids from the root down to `id` (inclusive); empty if not found.
@@ -225,6 +299,17 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
             if let parent = remove(id, from: &node.children[index]) { return parent }
         }
         return nil
+    }
+
+    /// Removes several nodes at once (the root is ignored, and nodes already removed with an
+    /// ancestor are skipped). Returns the surviving parents, handy for choosing a new selection.
+    @discardableResult
+    mutating func remove(all ids: Set<UUID>) -> Set<UUID> {
+        var parents: Set<UUID> = []
+        for id in ids where id != root.id {
+            if node(withID: id) != nil, let parent = remove(id) { parents.insert(parent) }
+        }
+        return parents.filter { node(withID: $0) != nil }
     }
 
     /// Every node in depth-first order with its depth. Collapsed subtrees are skipped when `respectCollapse` is true.

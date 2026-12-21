@@ -39,6 +39,30 @@ extension View {
     }
 }
 
+// MARK: - Color storage
+
+extension Color {
+    /// Parses "#RRGGBB" (the "#" is optional).
+    nonisolated init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        self.init(.sRGB,
+                  red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
+    }
+
+    /// "#RRGGBB" in sRGB.
+    var hexString: String {
+        let color = NSColor(self).usingColorSpace(.sRGB) ?? .gray
+        return String(format: "#%02X%02X%02X",
+                      Int((color.redComponent * 255).rounded()),
+                      Int((color.greenComponent * 255).rounded()),
+                      Int((color.blueComponent * 255).rounded()))
+    }
+}
+
 // MARK: - Fonts
 
 enum FontCatalog {
@@ -46,9 +70,10 @@ enum FontCatalog {
 }
 
 /// A font from a family name, or the system font when `name` is nil.
-func plannerFont(_ name: String?, size: CGFloat, weight: Font.Weight = .regular) -> Font {
-    guard let name else { return .system(size: size, weight: weight) }
-    return Font.custom(name, size: size).weight(weight)
+func plannerFont(_ name: String?, size: CGFloat, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
+    let base: Font = name.map { Font.custom($0, size: size) } ?? .system(size: size)
+    let weighted = base.weight(weight)
+    return italic ? weighted.italic() : weighted
 }
 
 struct FontFamilyPicker: View {

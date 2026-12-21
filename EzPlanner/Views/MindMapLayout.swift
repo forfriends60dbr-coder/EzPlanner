@@ -16,8 +16,15 @@ enum PlannerMetrics {
 enum PlannerPalette {
     static let colors: [Color] = [.blue, .purple, .pink, .orange, .green, .teal, .indigo, .red]
 
+    static let names = ["Blue", "Purple", "Pink", "Orange", "Green", "Teal", "Indigo", "Red"]
+
     static func color(_ index: Int) -> Color {
         colors[((index % colors.count) + colors.count) % colors.count]
+    }
+
+    /// A node's color: its custom color if set, otherwise the automatic color for its generation.
+    static func color(for node: MindNode, depth: Int) -> Color {
+        node.colorHex.flatMap(Color.init(hex:)) ?? color(depth)
     }
 }
 
