@@ -1,0 +1,330 @@
+//
+//  PlannerModels.swift
+//  EzPlanner
+//
+//  Codable value types stored inside .ezmind and .ezgantt files.
+//  Decoding is tolerant: fields added in later versions fall back to defaults,
+//  so files written by older builds still open.
+//
+
+import Foundation
+
+// MARK: - Shared style
+
+nonisolated enum AppearanceChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+}
+
+/// Per-file look. `nil` values mean "use the default / app setting".
+nonisolated struct FileStyle: Codable, Hashable, Sendable {
+    var fontName: String?
+    var appearance: AppearanceChoice?
+}
+
+// MARK: - Mind map
+
+nonisolated enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case rightward, balanced, downward, radial
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .rightward: "Right Tree"
+        case .balanced: "Both Sides"
+        case .downward: "Top-Down Tree"
+        case .radial: "Radial"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .rightward: "arrow.right"
+        case .balanced: "arrow.left.arrow.right"
+        case .downward: "arrow.down"
+        case .radial: "circle.dotted"
+        }
+    }
+}
+
+nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var title: String
+    var notes: String
+    var isDone: Bool
+    var isCollapsed: Bool
+    var dueDate: Date?
+    /// Identifier of the linked Apple Reminders item, if any.
+    var reminderID: String?
+    /// Lowercased tags without the leading "#".
+    var tags: [String]
+    /// Overrides the file font for this node.
+    var fontName: String?
+    var children: [MindNode]
+
+    init(
+        id: UUID = UUID(),
+        title: String = "New Idea",
+        notes: String = "",
+        isDone: Bool = false,
+        isCollapsed: Bool = false,
+        dueDate: Date? = nil,
+        reminderID: String? = nil,
+        tags: [String] = [],
+        fontName: String? = nil,
+        children: [MindNode] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.notes = notes
+        self.isDone = isDone
+        self.isCollapsed = isCollapsed
+        self.dueDate = dueDate
+        self.reminderID = reminderID
+        self.tags = tags
+        self.fontName = fontName
+        self.children = children
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Idea"
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+        isCollapsed = try c.decodeIfPresent(Bool.self, forKey: .isCollapsed) ?? false
+        dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
+        reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
+        children = try c.decodeIfPresent([MindNode].self, forKey: .children) ?? []
+    }
+
+    /// Search match on title, notes or tags. A leading "#" matches tags only (by prefix).
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return true }
+        if q.hasPrefix("#") {
+            let tag = String(q.dropFirst())
+            return tag.isEmpty ? !tags.isEmpty : tags.contains { $0.hasPrefix(tag) }
+        }
+        return title.lowercased().contains(q)
+            || notes.lowercased().contains(q)
+            || tags.contains { $0.contains(q) }
+    }
+}
+
+nonisolated struct MindMapData: Codable, Hashable, Sendable {
+    var version = 2
+    var root = MindNode(title: "Central Topic")
+    var layout: MindMapLayoutStyle = .rightward
+    var style = FileStyle()
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        root = try c.decodeIfPresent(MindNode.self, forKey: .root) ?? MindNode(title: "Central Topic")
+        layout = try c.decodeIfPresent(MindMapLayoutStyle.self, forKey: .layout) ?? .rightward
+        style = try c.decodeIfPresent(FileStyle.self, forKey: .style) ?? FileStyle()
+    }
+
+    // MARK: Tree helpers
+
+    func node(withID id: UUID) -> MindNode? {
+        Self.find(id, in: root)
+    }
+
+    private static func find(_ id: UUID, in node: MindNode) -> MindNode? {
+        if node.id == id { return node }
+        for child in node.children {
+            if let hit = find(id, in: child) { return hit }
+        }
+        return nil
+    }
+
+    /// Ids from the root down to `id` (inclusive); empty if not found.
+    func path(to id: UUID) -> [UUID] {
+        var result: [UUID] = []
+        func walk(_ node: MindNode) -> Bool {
+            result.append(node.id)
+            if node.id == id { return true }
+            for child in node.children where walk(child) { return true }
+            result.removeLast()
+            return false
+        }
+        return walk(root) ? result : []
+    }
+
+    /// Applies `body` to the node with the given id. Returns true if found.
+    @discardableResult
+    mutating func update(_ id: UUID, _ body: (inout MindNode) -> Void) -> Bool {
+        Self.update(id, in: &root, body)
+    }
+
+    private static func update(_ id: UUID, in node: inout MindNode, _ body: (inout MindNode) -> Void) -> Bool {
+        if node.id == id {
+            body(&node)
+            return true
+        }
+        for index in node.children.indices {
+            if update(id, in: &node.children[index], body) { return true }
+        }
+        return false
+    }
+
+    /// Adds a child to `parentID` and returns the new node's id.
+    @discardableResult
+    mutating func addChild(to parentID: UUID, title: String = "New Idea") -> UUID? {
+        let child = MindNode(title: title)
+        let found = update(parentID) {
+            $0.isCollapsed = false
+            $0.children.append(child)
+        }
+        return found ? child.id : nil
+    }
+
+    /// Adds a sibling right after `id`. Falls back to a child when `id` is the root.
+    @discardableResult
+    mutating func addSibling(after id: UUID, title: String = "New Idea") -> UUID? {
+        if id == root.id { return addChild(to: id, title: title) }
+        let sibling = MindNode(title: title)
+        return Self.insertSibling(sibling, after: id, in: &root) ? sibling.id : nil
+    }
+
+    private static func insertSibling(_ sibling: MindNode, after id: UUID, in node: inout MindNode) -> Bool {
+        if let index = node.children.firstIndex(where: { $0.id == id }) {
+            node.children.insert(sibling, at: index + 1)
+            return true
+        }
+        for index in node.children.indices {
+            if insertSibling(sibling, after: id, in: &node.children[index]) { return true }
+        }
+        return false
+    }
+
+    /// Removes a node (never the root). Returns the id of the parent for selection.
+    @discardableResult
+    mutating func remove(_ id: UUID) -> UUID? {
+        guard id != root.id else { return nil }
+        return Self.remove(id, from: &root)
+    }
+
+    private static func remove(_ id: UUID, from node: inout MindNode) -> UUID? {
+        if let index = node.children.firstIndex(where: { $0.id == id }) {
+            node.children.remove(at: index)
+            return node.id
+        }
+        for index in node.children.indices {
+            if let parent = remove(id, from: &node.children[index]) { return parent }
+        }
+        return nil
+    }
+
+    /// Every node in depth-first order with its depth. Collapsed subtrees are skipped when `respectCollapse` is true.
+    func flattened(respectCollapse: Bool) -> [(node: MindNode, depth: Int)] {
+        var result: [(MindNode, Int)] = []
+        func walk(_ node: MindNode, _ depth: Int) {
+            result.append((node, depth))
+            if respectCollapse && node.isCollapsed { return }
+            for child in node.children { walk(child, depth + 1) }
+        }
+        walk(root, 0)
+        return result
+    }
+
+    var allNodes: [MindNode] { flattened(respectCollapse: false).map(\.node) }
+
+    /// Every tag used in the file with how many nodes carry it, most used first.
+    var tagCounts: [(tag: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for node in allNodes {
+            for tag in node.tags { counts[tag, default: 0] += 1 }
+        }
+        return counts.map { (tag: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+    }
+}
+
+// MARK: - Gantt
+
+nonisolated struct GanttTask: Codable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var title: String
+    var notes: String
+    /// Start of day.
+    var start: Date
+    /// Inclusive end of day.
+    var end: Date
+    /// 0...1
+    var progress: Double
+    var colorIndex: Int
+    var reminderID: String?
+    /// Overrides the file font for this task's label.
+    var fontName: String?
+
+    init(
+        id: UUID = UUID(),
+        title: String = "New Task",
+        notes: String = "",
+        start: Date,
+        end: Date,
+        progress: Double = 0,
+        colorIndex: Int = 0,
+        reminderID: String? = nil,
+        fontName: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.notes = notes
+        self.start = start
+        self.end = end
+        self.progress = progress
+        self.colorIndex = colorIndex
+        self.reminderID = reminderID
+        self.fontName = fontName
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let today = Calendar.current.startOfDay(for: .now)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Task"
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        start = try c.decodeIfPresent(Date.self, forKey: .start) ?? today
+        end = try c.decodeIfPresent(Date.self, forKey: .end) ?? start
+        progress = try c.decodeIfPresent(Double.self, forKey: .progress) ?? 0
+        colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex) ?? 0
+        reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
+        fontName = try c.decodeIfPresent(String.self, forKey: .fontName)
+    }
+}
+
+nonisolated struct GanttData: Codable, Hashable, Sendable {
+    var version = 2
+    var tasks: [GanttTask]
+    var style = FileStyle()
+
+    init() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
+        tasks = [
+            GanttTask(title: "Plan", start: day(0), end: day(2), progress: 0.5, colorIndex: 0),
+            GanttTask(title: "Build", start: day(3), end: day(9), progress: 0, colorIndex: 1)
+        ]
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        tasks = try c.decodeIfPresent([GanttTask].self, forKey: .tasks) ?? []
+        style = try c.decodeIfPresent(FileStyle.self, forKey: .style) ?? FileStyle()
+    }
+}
