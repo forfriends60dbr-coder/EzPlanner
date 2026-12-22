@@ -5,6 +5,7 @@
 //  Right-click menu for a mind map node (used by the canvas and the outline).
 //
 
+import EzPlannerKit
 import SwiftUI
 
 struct MindNodeContextMenu: View {

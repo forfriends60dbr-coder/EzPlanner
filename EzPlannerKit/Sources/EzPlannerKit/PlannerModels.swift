@@ -11,10 +11,10 @@ import Foundation
 
 // MARK: - Shared style
 
-nonisolated enum AppearanceChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum AppearanceChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     case system, light, dark
-    var id: String { rawValue }
-    var label: String {
+    public var id: String { rawValue }
+    public var label: String {
         switch self {
         case .system: "System"
         case .light: "Light"
@@ -24,17 +24,22 @@ nonisolated enum AppearanceChoice: String, Codable, CaseIterable, Identifiable, 
 }
 
 /// Per-file look. `nil` values mean "use the default / app setting".
-nonisolated struct FileStyle: Codable, Hashable, Sendable {
-    var fontName: String?
-    var appearance: AppearanceChoice?
+public struct FileStyle: Codable, Hashable, Sendable {
+    public var fontName: String?
+    public var appearance: AppearanceChoice?
+
+    public init(fontName: String? = nil, appearance: AppearanceChoice? = nil) {
+        self.fontName = fontName
+        self.appearance = appearance
+    }
 }
 
 // MARK: - Mind map
 
-nonisolated enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case rightward, balanced, downward, radial
-    var id: String { rawValue }
-    var label: String {
+    public var id: String { rawValue }
+    public var label: String {
         switch self {
         case .rightward: "Right Tree"
         case .balanced: "Both Sides"
@@ -42,7 +47,7 @@ nonisolated enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable
         case .radial: "Radial"
         }
     }
-    var symbol: String {
+    public var symbol: String {
         switch self {
         case .rightward: "arrow.right"
         case .balanced: "arrow.left.arrow.right"
@@ -52,10 +57,10 @@ nonisolated enum MindMapLayoutStyle: String, Codable, CaseIterable, Identifiable
     }
 }
 
-nonisolated enum NodeShape: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum NodeShape: String, Codable, CaseIterable, Identifiable, Sendable {
     case rounded, rectangle, capsule, ellipse
-    var id: String { rawValue }
-    var label: String {
+    public var id: String { rawValue }
+    public var label: String {
         switch self {
         case .rounded: "Rounded"
         case .rectangle: "Rectangle"
@@ -63,7 +68,7 @@ nonisolated enum NodeShape: String, Codable, CaseIterable, Identifiable, Sendabl
         case .ellipse: "Ellipse"
         }
     }
-    var symbol: String {
+    public var symbol: String {
         switch self {
         case .rounded: "rectangle.roundedtop"
         case .rectangle: "rectangle"
@@ -73,41 +78,41 @@ nonisolated enum NodeShape: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
-nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
+public struct MindNode: Codable, Identifiable, Hashable, Sendable {
     /// Size of a node at scale 1.
-    static let baseSize = CGSize(width: 170, height: 46)
-    static let scaleRange: ClosedRange<Double> = 0.6...2.0
+    public static let baseSize = CGSize(width: 170, height: 46)
+    public static let scaleRange: ClosedRange<Double> = 0.6...2.0
 
-    var id: UUID
-    var title: String
-    var notes: String
-    var isDone: Bool
-    var isCollapsed: Bool
-    var dueDate: Date?
+    public var id: UUID
+    public var title: String
+    public var notes: String
+    public var isDone: Bool
+    public var isCollapsed: Bool
+    public var dueDate: Date?
     /// Identifier of the linked Apple Reminders item, if any.
-    var reminderID: String?
+    public var reminderID: String?
     /// Lowercased tags without the leading "#".
-    var tags: [String]
+    public var tags: [String]
     /// Overrides the file font for this node.
-    var fontName: String?
+    public var fontName: String?
     /// Point size override; `nil` uses the default, which grows with `sizeScale`.
-    var fontSize: Double?
-    var isBold: Bool
-    var isItalic: Bool
-    var isUnderlined: Bool
-    var shape: NodeShape
+    public var fontSize: Double?
+    public var isBold: Bool
+    public var isItalic: Bool
+    public var isUnderlined: Bool
+    public var shape: NodeShape
     /// Multiplier on the base node size.
-    var sizeScale: Double
+    public var sizeScale: Double
     /// Custom node color as "#RRGGBB"; `nil` uses the automatic color for the node's generation.
-    var colorHex: String?
-    var children: [MindNode]
+    public var colorHex: String?
+    public var children: [MindNode]
 
     /// On-canvas size of this node.
-    var size: CGSize {
+    public var size: CGSize {
         CGSize(width: Self.baseSize.width * sizeScale, height: Self.baseSize.height * sizeScale)
     }
 
-    init(
+    public init(
         id: UUID = UUID(),
         title: String = "New Idea",
         notes: String = "",
@@ -145,7 +150,7 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
         self.children = children
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? "New Idea"
@@ -168,7 +173,7 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Search match on title, notes or tags. A leading "#" matches tags only (by prefix).
-    func matches(_ query: String) -> Bool {
+    public func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return true }
         if q.hasPrefix("#") {
@@ -181,15 +186,15 @@ nonisolated struct MindNode: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-nonisolated struct MindMapData: Codable, Hashable, Sendable {
-    var version = 2
-    var root = MindNode(title: "Central Topic")
-    var layout: MindMapLayoutStyle = .rightward
-    var style = FileStyle()
+public struct MindMapData: Codable, Hashable, Sendable {
+    public var version = 2
+    public var root = MindNode(title: "Central Topic")
+    public var layout: MindMapLayoutStyle = .rightward
+    public var style = FileStyle()
 
-    init() {}
+    public init() {}
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         root = try c.decodeIfPresent(MindNode.self, forKey: .root) ?? MindNode(title: "Central Topic")
@@ -199,7 +204,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
     // MARK: Tree helpers
 
-    func node(withID id: UUID) -> MindNode? {
+    public func node(withID id: UUID) -> MindNode? {
         Self.find(id, in: root)
     }
 
@@ -212,7 +217,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
     }
 
     /// The parent of `id`, or nil for the root / unknown ids.
-    func parent(of id: UUID) -> MindNode? {
+    public func parent(of id: UUID) -> MindNode? {
         func walk(_ node: MindNode) -> MindNode? {
             if node.children.contains(where: { $0.id == id }) { return node }
             for child in node.children {
@@ -224,7 +229,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
     }
 
     /// Ids from the root down to `id` (inclusive); empty if not found.
-    func path(to id: UUID) -> [UUID] {
+    public func path(to id: UUID) -> [UUID] {
         var result: [UUID] = []
         func walk(_ node: MindNode) -> Bool {
             result.append(node.id)
@@ -238,7 +243,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
     /// Applies `body` to the node with the given id. Returns true if found.
     @discardableResult
-    mutating func update(_ id: UUID, _ body: (inout MindNode) -> Void) -> Bool {
+    public mutating func update(_ id: UUID, _ body: (inout MindNode) -> Void) -> Bool {
         Self.update(id, in: &root, body)
     }
 
@@ -255,7 +260,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
     /// Adds a child to `parentID` and returns the new node's id.
     @discardableResult
-    mutating func addChild(to parentID: UUID, title: String = "New Idea") -> UUID? {
+    public mutating func addChild(to parentID: UUID, title: String = "New Idea") -> UUID? {
         let child = MindNode(title: title)
         let found = update(parentID) {
             $0.isCollapsed = false
@@ -266,7 +271,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
     /// Adds a sibling right after `id`. Falls back to a child when `id` is the root.
     @discardableResult
-    mutating func addSibling(after id: UUID, title: String = "New Idea") -> UUID? {
+    public mutating func addSibling(after id: UUID, title: String = "New Idea") -> UUID? {
         if id == root.id { return addChild(to: id, title: title) }
         let sibling = MindNode(title: title)
         return Self.insertSibling(sibling, after: id, in: &root) ? sibling.id : nil
@@ -285,7 +290,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
     /// Removes a node (never the root). Returns the id of the parent for selection.
     @discardableResult
-    mutating func remove(_ id: UUID) -> UUID? {
+    public mutating func remove(_ id: UUID) -> UUID? {
         guard id != root.id else { return nil }
         return Self.remove(id, from: &root)
     }
@@ -304,7 +309,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
     /// Removes several nodes at once (the root is ignored, and nodes already removed with an
     /// ancestor are skipped). Returns the surviving parents, handy for choosing a new selection.
     @discardableResult
-    mutating func remove(all ids: Set<UUID>) -> Set<UUID> {
+    public mutating func remove(all ids: Set<UUID>) -> Set<UUID> {
         var parents: Set<UUID> = []
         for id in ids where id != root.id {
             if node(withID: id) != nil, let parent = remove(id) { parents.insert(parent) }
@@ -313,7 +318,7 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
     }
 
     /// Every node in depth-first order with its depth. Collapsed subtrees are skipped when `respectCollapse` is true.
-    func flattened(respectCollapse: Bool) -> [(node: MindNode, depth: Int)] {
+    public func flattened(respectCollapse: Bool) -> [(node: MindNode, depth: Int)] {
         var result: [(MindNode, Int)] = []
         func walk(_ node: MindNode, _ depth: Int) {
             result.append((node, depth))
@@ -324,10 +329,10 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
         return result
     }
 
-    var allNodes: [MindNode] { flattened(respectCollapse: false).map(\.node) }
+    public var allNodes: [MindNode] { flattened(respectCollapse: false).map(\.node) }
 
     /// Every tag used in the file with how many nodes carry it, most used first.
-    var tagCounts: [(tag: String, count: Int)] {
+    public var tagCounts: [(tag: String, count: Int)] {
         var counts: [String: Int] = [:]
         for node in allNodes {
             for tag in node.tags { counts[tag, default: 0] += 1 }
@@ -339,22 +344,22 @@ nonisolated struct MindMapData: Codable, Hashable, Sendable {
 
 // MARK: - Gantt
 
-nonisolated struct GanttTask: Codable, Identifiable, Hashable, Sendable {
-    var id: UUID
-    var title: String
-    var notes: String
+public struct GanttTask: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var notes: String
     /// Start of day.
-    var start: Date
+    public var start: Date
     /// Inclusive end of day.
-    var end: Date
+    public var end: Date
     /// 0...1
-    var progress: Double
-    var colorIndex: Int
-    var reminderID: String?
+    public var progress: Double
+    public var colorIndex: Int
+    public var reminderID: String?
     /// Overrides the file font for this task's label.
-    var fontName: String?
+    public var fontName: String?
 
-    init(
+    public init(
         id: UUID = UUID(),
         title: String = "New Task",
         notes: String = "",
@@ -376,7 +381,7 @@ nonisolated struct GanttTask: Codable, Identifiable, Hashable, Sendable {
         self.fontName = fontName
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let today = Calendar.current.startOfDay(for: .now)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -391,12 +396,12 @@ nonisolated struct GanttTask: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-nonisolated struct GanttData: Codable, Hashable, Sendable {
-    var version = 2
-    var tasks: [GanttTask]
-    var style = FileStyle()
+public struct GanttData: Codable, Hashable, Sendable {
+    public var version = 2
+    public var tasks: [GanttTask]
+    public var style = FileStyle()
 
-    init() {
+    public init() {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
@@ -406,7 +411,7 @@ nonisolated struct GanttData: Codable, Hashable, Sendable {
         ]
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         tasks = try c.decodeIfPresent([GanttTask].self, forKey: .tasks) ?? []

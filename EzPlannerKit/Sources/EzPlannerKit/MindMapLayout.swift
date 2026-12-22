@@ -8,32 +8,37 @@
 
 import SwiftUI
 
-enum PlannerMetrics {
+public enum PlannerMetrics {
     /// Default corner radius for every node (mind map nodes and Gantt bars).
-    static let cornerRadius: CGFloat = 14
+    public static let cornerRadius: CGFloat = 14
 }
 
-enum PlannerPalette {
-    static let colors: [Color] = [.blue, .purple, .pink, .orange, .green, .teal, .indigo, .red]
+public enum PlannerPalette {
+    public static let colors: [Color] = [.blue, .purple, .pink, .orange, .green, .teal, .indigo, .red]
 
-    static let names = ["Blue", "Purple", "Pink", "Orange", "Green", "Teal", "Indigo", "Red"]
+    public static let names = ["Blue", "Purple", "Pink", "Orange", "Green", "Teal", "Indigo", "Red"]
 
-    static func color(_ index: Int) -> Color {
+    public static func color(_ index: Int) -> Color {
         colors[((index % colors.count) + colors.count) % colors.count]
     }
 
     /// A node's color: its custom color if set, otherwise the automatic color for its generation.
-    static func color(for node: MindNode, depth: Int) -> Color {
+    public static func color(for node: MindNode, depth: Int) -> Color {
         node.colorHex.flatMap(Color.init(hex:)) ?? color(depth)
     }
 }
 
 /// The outline of a mind map node, honoring its chosen shape.
-struct NodeShapeView: InsettableShape {
-    var shape: NodeShape
-    var inset: CGFloat = 0
+public struct NodeShapeView: InsettableShape {
+    public var shape: NodeShape
+    public var inset: CGFloat = 0
 
-    func path(in rect: CGRect) -> Path {
+    public init(shape: NodeShape, inset: CGFloat = 0) {
+        self.shape = shape
+        self.inset = inset
+    }
+
+    public func path(in rect: CGRect) -> Path {
         let r = rect.insetBy(dx: inset, dy: inset)
         switch shape {
         case .rounded: return RoundedRectangle(cornerRadius: PlannerMetrics.cornerRadius).path(in: r)
@@ -43,15 +48,15 @@ struct NodeShapeView: InsettableShape {
         }
     }
 
-    func inset(by amount: CGFloat) -> NodeShapeView {
+    public func inset(by amount: CGFloat) -> NodeShapeView {
         var copy = self
         copy.inset += amount
         return copy
     }
 }
 
-struct MindMapLayout {
-    static let padding: CGFloat = 40
+public struct MindMapLayout {
+    public static let padding: CGFloat = 40
 
     private static let horizontalGap: CGFloat = 80
     private static let verticalGap: CGFloat = 18
@@ -59,31 +64,31 @@ struct MindMapLayout {
     private static let levelGap: CGFloat = 70
     private static let ringGap: CGFloat = 250
 
-    enum Curve { case horizontal, vertical, straight }
+    public enum Curve { case horizontal, vertical, straight }
 
-    struct Placed: Identifiable {
-        let node: MindNode
-        let depth: Int
-        let center: CGPoint
-        let size: CGSize
-        var id: UUID { node.id }
+    public struct Placed: Identifiable {
+        public let node: MindNode
+        public let depth: Int
+        public let center: CGPoint
+        public let size: CGSize
+        public var id: UUID { node.id }
     }
 
-    struct Edge: Identifiable {
-        let parentID: UUID
-        let childID: UUID
-        let from: CGPoint
-        let to: CGPoint
-        let depth: Int
-        let curve: Curve
-        var id: UUID { childID }
+    public struct Edge: Identifiable {
+        public let parentID: UUID
+        public let childID: UUID
+        public let from: CGPoint
+        public let to: CGPoint
+        public let depth: Int
+        public let curve: Curve
+        public var id: UUID { childID }
     }
 
-    private(set) var placed: [Placed] = []
-    private(set) var edges: [Edge] = []
-    private(set) var size: CGSize = .zero
+    public private(set) var placed: [Placed] = []
+    public private(set) var edges: [Edge] = []
+    public private(set) var size: CGSize = .zero
 
-    init(root: MindNode, style: MindMapLayoutStyle) {
+    public init(root: MindNode, style: MindMapLayoutStyle) {
         var centers: [UUID: CGPoint] = [:]
         var sizes: [UUID: CGSize] = [:]
         var maxWidth: [CGFloat] = []

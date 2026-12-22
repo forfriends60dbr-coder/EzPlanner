@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import EzPlannerKit
 import SwiftUI
 
 // MARK: - Canvas
