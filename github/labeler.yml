@@ -1,0 +1,16 @@
+# .github/labeler.yml
+
+# Apply 'documentation' if any Markdown files are changed
+documentation:
+  - changed-files:
+    - any-glob-to-any-file: '**/*.md'
+
+# Apply 'ui' if files in a Views or UI folder are changed
+ui:
+  - changed-files:
+    - any-glob-to-any-file: 'Views/**/*'
+
+# Apply 'feature' if the contributor's branch starts with 'feature/'
+feature:
+  - head-branch: ['^feature/']
+

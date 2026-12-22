@@ -1,0 +1,24 @@
+name: Auto Label Security PRs
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+jobs:
+  label-security:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    if: startsWith(github.event.pull_request.title, 'security:')
+    steps:
+      - name: Add security label
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: ['security']
+            })
+
