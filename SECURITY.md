@@ -11,4 +11,4 @@ currently being supported with security updates.
 
 ## Reporting a Vulnerability
 
-Just issue a pull request with the "security:" keyword in it.
+Just issue a pull request with the "security:" keyword in its title.
