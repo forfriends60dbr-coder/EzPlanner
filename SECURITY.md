@@ -1,5 +1,5 @@
 # Security Policy
-
+EzPlanner's Security Policy
 ## Supported Versions
 
 
